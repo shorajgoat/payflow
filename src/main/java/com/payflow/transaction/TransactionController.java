@@ -6,7 +6,6 @@ import com.payflow.user.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -39,7 +38,7 @@ public class TransactionController {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"))
                 .getId();
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequest.of(page, size);
 
         return transactionService.getUserTransactions(userId, type, status, from, to, pageable);
     }

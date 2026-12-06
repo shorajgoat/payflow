@@ -41,10 +41,19 @@ public class TransferTransactionExecutor {
             throw new InvalidRequestException("Cannot transfer money to yourself");
         }
 
-        Wallet senderWallet = walletRepository.findByUserId(sender.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Sender wallet not found"));
-        Wallet receiverWallet = walletRepository.findByUserId(recipient.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Recipient wallet not found"));
+        Wallet senderWallet;
+        Wallet receiverWallet;
+        if (sender.getId() <= recipient.getId()) {
+            senderWallet = walletRepository.findWithLockByUserId(sender.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Sender wallet not found"));
+            receiverWallet = walletRepository.findWithLockByUserId(recipient.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Recipient wallet not found"));
+        } else {
+            receiverWallet = walletRepository.findWithLockByUserId(recipient.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Recipient wallet not found"));
+            senderWallet = walletRepository.findWithLockByUserId(sender.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Sender wallet not found"));
+        }
 
         if (senderWallet.getBalance().compareTo(request.getAmount()) < 0) {
             throw new InsufficientBalanceException("Insufficient wallet balance");

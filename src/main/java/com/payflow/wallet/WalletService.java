@@ -37,17 +37,25 @@ public class WalletService {
 
     public WalletResponseDto getBalance(Long userId) {
         String cacheKey = CACHE_PREFIX + userId;
-        Object cached = redisTemplate.opsForValue().get(cacheKey);
+        try {
+            Object cached = redisTemplate.opsForValue().get(cacheKey);
 
-        if (cached instanceof WalletResponseDto dto) {
-            return dto;
+            if (cached instanceof WalletResponseDto dto) {
+                return dto;
+            }
+        } catch (RuntimeException ignored) {
+            // Cache is best-effort; database remains the source of truth.
         }
 
         Wallet wallet = walletRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for user"));
 
         WalletResponseDto dto = new WalletResponseDto(wallet.getId(), wallet.getBalance());
-        redisTemplate.opsForValue().set(cacheKey, dto, 60, TimeUnit.SECONDS);
+        try {
+            redisTemplate.opsForValue().set(cacheKey, dto, 60, TimeUnit.SECONDS);
+        } catch (RuntimeException ignored) {
+            // Cache is best-effort.
+        }
         return dto;
     }
 
@@ -78,6 +86,10 @@ public class WalletService {
     }
 
     public void evictCache(Long userId) {
-        redisTemplate.delete(CACHE_PREFIX + userId);
+        try {
+            redisTemplate.delete(CACHE_PREFIX + userId);
+        } catch (RuntimeException ignored) {
+            // Cache is best-effort.
+        }
     }
 }

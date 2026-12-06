@@ -20,7 +20,7 @@ import java.math.BigDecimal;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @AutoConfigureMockMvc
 class PayflowIntegrationTest {
@@ -36,6 +36,8 @@ class PayflowIntegrationTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("jwt.secret", () -> "test-secret-key-that-is-at-least-256-bits-long-for-payflow");
+        registry.add("spring.flyway.enabled", () -> "true");
     }
 
     @Autowired private MockMvc mockMvc;

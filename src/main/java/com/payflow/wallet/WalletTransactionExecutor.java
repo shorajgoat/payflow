@@ -24,7 +24,7 @@ public class WalletTransactionExecutor {
 
     @Transactional
     public Transaction deposit(Long userId, BigDecimal amount, String description) {
-        Wallet wallet = walletRepository.findByUserId(userId)
+        Wallet wallet = walletRepository.findWithLockByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for user"));
 
         wallet.setBalance(wallet.getBalance().add(amount));
@@ -36,7 +36,7 @@ public class WalletTransactionExecutor {
 
     @Transactional
     public Transaction withdraw(Long userId, BigDecimal amount, String description) {
-        Wallet wallet = walletRepository.findByUserId(userId)
+        Wallet wallet = walletRepository.findWithLockByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Wallet not found for user"));
 
         if (wallet.getBalance().compareTo(amount) < 0) {

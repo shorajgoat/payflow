@@ -58,7 +58,11 @@ public class TransferService {
                 if ("SUCCESS".equals(record.getStatus()) && record.getTransactionReference() != null) {
                     return buildResponseFromReference(record.getTransactionReference(), request.getRecipient());
                 }
+                if ("FAILED".equals(record.getStatus())) {
+                    idempotencyKeyRepository.delete(record);
+                } else {
                 throw new IdempotencyConflictException("A request with this idempotency key is already being processed");
+                }
             }
 
             try {
@@ -68,7 +72,18 @@ public class TransferService {
             }
         }
 
-        Transaction transaction = executeWithRetry(senderUserId, request);
+        Transaction transaction;
+        try {
+            transaction = executeWithRetry(senderUserId, request);
+        } catch (RuntimeException ex) {
+            if (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()) {
+                idempotencyKeyRepository.findByKeyAndUserId(idempotencyKeyHeader, senderUserId).ifPresent(record -> {
+                    record.setStatus("FAILED");
+                    idempotencyKeyRepository.save(record);
+                });
+            }
+            throw ex;
+        }
 
         if (idempotencyKeyHeader != null && !idempotencyKeyHeader.isBlank()) {
             idempotencyKeyRepository.findByKeyAndUserId(idempotencyKeyHeader, senderUserId).ifPresent(record -> {

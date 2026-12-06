@@ -41,7 +41,7 @@ class WalletTransactionExecutorTest {
 
     @Test
     void deposit_success_increasesBalance() {
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.of(wallet));
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any(Wallet.class))).thenReturn(wallet);
         when(transactionService.createTransaction(eq(TransactionType.DEPOSIT), eq(TransactionStatus.SUCCESS),
                 any(), any(), any(), any())).thenReturn(mock(Transaction.class));
@@ -53,7 +53,7 @@ class WalletTransactionExecutorTest {
 
     @Test
     void deposit_walletNotFound_throwsException() {
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.empty());
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
                 () -> executor.deposit(1L, new BigDecimal("500.00"), "test"));
@@ -61,7 +61,7 @@ class WalletTransactionExecutorTest {
 
     @Test
     void withdraw_success_decreasesBalance() {
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.of(wallet));
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.of(wallet));
         when(walletRepository.save(any(Wallet.class))).thenReturn(wallet);
         when(transactionService.createTransaction(eq(TransactionType.WITHDRAW), eq(TransactionStatus.SUCCESS),
                 any(), any(), any(), any())).thenReturn(mock(Transaction.class));
@@ -73,7 +73,7 @@ class WalletTransactionExecutorTest {
 
     @Test
     void withdraw_insufficientBalance_throwsException() {
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.of(wallet));
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.of(wallet));
 
         assertThrows(InsufficientBalanceException.class,
                 () -> executor.withdraw(1L, new BigDecimal("5000.00"), "test"));

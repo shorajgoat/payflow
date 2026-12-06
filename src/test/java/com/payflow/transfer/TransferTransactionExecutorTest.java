@@ -57,8 +57,8 @@ class TransferTransactionExecutorTest {
     void transfer_success_movesBalanceCorrectly() {
         when(userRepository.findById(1L)).thenReturn(Optional.of(sender));
         when(userRepository.findByUsername("john")).thenReturn(Optional.of(recipient));
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.of(senderWallet));
-        when(walletRepository.findByUserId(2L)).thenReturn(Optional.of(recipientWallet));
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.of(senderWallet));
+        when(walletRepository.findWithLockByUserId(2L)).thenReturn(Optional.of(recipientWallet));
         when(transactionService.createTransaction(any(), any(), any(), any(), any(), any()))
                 .thenReturn(mock(Transaction.class));
 
@@ -81,8 +81,8 @@ class TransferTransactionExecutorTest {
         request.setAmount(new BigDecimal("5000.00"));
         when(userRepository.findById(1L)).thenReturn(Optional.of(sender));
         when(userRepository.findByUsername("john")).thenReturn(Optional.of(recipient));
-        when(walletRepository.findByUserId(1L)).thenReturn(Optional.of(senderWallet));
-        when(walletRepository.findByUserId(2L)).thenReturn(Optional.of(recipientWallet));
+        when(walletRepository.findWithLockByUserId(1L)).thenReturn(Optional.of(senderWallet));
+        when(walletRepository.findWithLockByUserId(2L)).thenReturn(Optional.of(recipientWallet));
 
         assertThrows(InsufficientBalanceException.class, () -> executor.execute(1L, request));
     }
