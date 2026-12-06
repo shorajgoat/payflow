@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PayFlow — Digital Wallet</title>
 <meta name="description" content="PayFlow digital wallet frontend for a Spring Boot backend portfolio project.">
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.2.1/bundles/stomp.umd.min.js"></script>
 <style>
 :root{
@@ -81,7 +82,7 @@ button{cursor:pointer}
       <p class="auth-subtitle">Sign in to manage your PayFlow wallet.</p>
       <form id="loginForm" class="form-grid">
         <div id="loginAlert"></div>
-        <div class="field"><label for="loginIdentifier">Email or username</label><input id="loginIdentifier" autocomplete="username" required></div>
+        <div class="field"><label for="loginIdentifier">Username</label><input id="loginIdentifier" autocomplete="username" required></div>
         <div class="field"><label for="loginPassword">Password</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
         <button class="btn btn-primary" id="loginButton" type="submit">Sign in</button>
       </form>
@@ -137,9 +138,9 @@ button{cursor:pointer}
             <div id="dashBalance" class="balance-value">NPR 0.00</div>
             <div class="balance-meta"><span id="walletIdentifier">Wallet</span><span id="walletStatus">—</span></div>
           </div>
-          <div class="card stat-card"><div class="stat-label">Total received</div><div id="totalReceived" class="stat-value">NPR 0.00</div><div class="stat-note">From transaction history</div></div>
-          <div class="card stat-card"><div class="stat-label">Total sent</div><div id="totalSent" class="stat-value">NPR 0.00</div><div class="stat-note">From transaction history</div></div>
-          <div class="card stat-card"><div class="stat-label">Transactions</div><div id="transactionCount" class="stat-value">0</div><div class="stat-note">Loaded from backend</div></div>
+          <div class="card stat-card"><div class="stat-label">Received on this page</div><div id="totalReceived" class="stat-value">NPR 0.00</div><div class="stat-note">Current transaction-history page</div></div>
+          <div class="card stat-card"><div class="stat-label">Sent on this page</div><div id="totalSent" class="stat-value">NPR 0.00</div><div class="stat-note">Current transaction-history page</div></div>
+          <div class="card stat-card"><div class="stat-label">Transactions on this page</div><div id="transactionCount" class="stat-value">0</div><div class="stat-note">Current transaction-history page</div></div>
         </div>
 
         <div class="section-head"><div class="section-title">Quick actions</div></div>
@@ -205,7 +206,7 @@ button{cursor:pointer}
 
       <!-- TRANSACTIONS -->
       <section id="page-transactions" class="page">
-        <div class="section-head"><div><div class="section-title">Transaction history</div><div class="help">Select a transaction to inspect its complete details.</div></div><button class="btn btn-ghost" id="refreshTransactions">Refresh</button></div>
+        <div class="section-head"><div><div class="section-title">Transaction history</div><div class="help">Select a transaction on this page to inspect its details.</div></div><div class="actions"><button class="btn btn-ghost" id="previousTransactions">Previous</button><span class="help" id="transactionsPageInfo" aria-live="polite"></span><button class="btn btn-ghost" id="nextTransactions">Next</button><button class="btn btn-ghost" id="refreshTransactions">Refresh</button></div></div>
         <div class="card"><div id="transactionsTable"></div></div>
       </section>
     </div>
@@ -223,10 +224,10 @@ button{cursor:pointer}
 <script>
 /* =========================================================
    1. CONFIGURATION
-   Change only these values when the Spring Boot backend is ready.
+   The frontend is served by Spring Boot and uses the same origin for API calls.
    ========================================================= */
-const API_BASE_URL = "http://localhost:8080/api";
-const WEBSOCKET_URL = "http://localhost:8080/ws";
+const API_BASE_URL = `${window.location.origin}/api`;
+const WEBSOCKET_URL = `${window.location.origin}/ws`;
 const WS_DESTINATION = "/user/queue/notifications";
 
 /* Backend contract assumptions are isolated here. */
@@ -343,7 +344,7 @@ async function apiRequest(path, options = {}, retry = true) {
   try {
     response = await fetch(joinUrl(path), {...options, headers});
   } catch {
-    throw new Error("Unable to reach the PayFlow backend. Check the server and API_BASE_URL.");
+    throw new Error("Unable to reach the PayFlow backend. Check that the application is running.");
   }
 
   const data = await parseResponse(response);
@@ -369,7 +370,7 @@ async function apiRequest(path, options = {}, retry = true) {
 async function login(identifier, password) {
   const data = await apiRequest(ENDPOINTS.auth.login, {
     method: "POST",
-    body: JSON.stringify({ identifier, email: identifier, username: identifier, password })
+    body: JSON.stringify({ username: identifier, password })
   }, false);
   saveAuth(data);
   return data;
@@ -512,18 +513,24 @@ async function runWalletOperation(button, operation, successText) {
   setBusy(button, true, "Processing...");
   try {
     const result = await operation();
-    await Promise.all([loadWallet(), loadTransactions()]);
     toast(`${successText}${extractTransactionReference(result)}`, "success");
+    try {
+      await Promise.all([loadWallet(), loadTransactions()]);
+    } catch (error) {
+      handleApiError(error);
+    }
+    return true;
   } catch (error) {
     handleApiError(error);
+    return false;
   } finally {
     setBusy(button, false, button.dataset.originalLabel || "Submit");
   }
 }
 
 function extractTransactionReference(data) {
-  const id = data?.transactionId || data?.transaction?.id || data?.id;
-  return id ? ` Transaction: ${id}` : "";
+  const reference = data?.reference || data?.data?.reference || data?.transaction?.reference;
+  return reference ? ` Reference: ${reference}` : "";
 }
 
 /* =========================================================
@@ -536,11 +543,10 @@ function extractTransactions(data) {
 
 function extractMeta(data) {
   return {
-    page: data?.page ?? data?.number,
+    page: data?.page ?? data?.number ?? 0,
     size: data?.size,
     totalElements: data?.totalElements ?? data?.total,
-    totalPages: data?.totalPages,
-    hasNext: data?.hasNext
+    totalPages: data?.totalPages ?? 1
   };
 }
 
@@ -549,12 +555,8 @@ async function getTransactions(page = 0, size = 20) {
   return apiRequest(`${ENDPOINTS.transactions}${separator}page=${page}&size=${size}`);
 }
 
-async function getTransaction(id) {
-  return apiRequest(`${ENDPOINTS.transactions}/${encodeURIComponent(id)}`);
-}
-
-async function loadTransactions() {
-  const data = await getTransactions();
+async function loadTransactions(page = 0) {
+  const data = await getTransactions(page);
   state.transactions = extractTransactions(data);
   state.transactionsMeta = extractMeta(data);
   renderTransactionTables();
@@ -596,6 +598,9 @@ function partyValue(tx, keys) {
 }
 
 function isIncoming(tx) {
+  const currentUsername = state.user?.username;
+  if (currentUsername && tx?.receiverUsername === currentUsername) return true;
+  if (currentUsername && tx?.senderUsername === currentUsername) return false;
   const type = String(transactionType(tx)).toUpperCase();
   return ["DEPOSIT","RECEIVED","CREDIT","MONEY_RECEIVED","TOP_UP"].some(x => type.includes(x));
 }
@@ -632,6 +637,14 @@ function renderTransactionRows(transactions) {
 function renderTransactionTables() {
   $("recentTransactions").innerHTML = renderTransactionRows(state.transactions.slice(0,5));
   $("transactionsTable").innerHTML = renderTransactionRows(state.transactions);
+  const page = Number(state.transactionsMeta.page) || 0;
+  const totalPages = Number(state.transactionsMeta.totalPages) || 0;
+  const totalElements = Number(state.transactionsMeta.totalElements);
+  $("transactionsPageInfo").textContent = totalElements > 0
+    ? `Page ${page + 1} of ${Math.max(totalPages, 1)} · ${totalElements} transactions`
+    : "No transactions";
+  $("previousTransactions").disabled = page <= 0;
+  $("nextTransactions").disabled = totalPages === 0 || page + 1 >= totalPages;
 }
 
 function renderStats() {
@@ -646,30 +659,27 @@ function renderStats() {
   $("transactionCount").textContent = String(state.transactions.length);
 }
 
-async function openTransaction(id) {
+function openTransaction(id) {
   $("modalTitle").textContent = "Transaction details";
-  $("modalBody").innerHTML = `<div class="empty"><span class="loader"></span><p>Loading transaction...</p></div>`;
   $("modalBackdrop").classList.remove("hidden");
-  try {
-    const data = await getTransaction(id);
-    const tx = data?.transaction || data?.data || data;
-    const fields = [
-      ["Transaction ID", transactionId(tx)],
-      ["Type", transactionType(tx)],
-      ["Amount", money(transactionAmount(tx))],
-      ["Sender", partyValue(tx,["sender","senderEmail","senderUsername","from"])],
-      ["Receiver", partyValue(tx,["receiver","receiverEmail","receiverUsername","recipient","to"])],
-      ["Status", transactionStatus(tx)],
-      ["Created", transactionDate(tx)],
-      ["Description", tx?.description || tx?.note || "—"],
-      ["Reference", tx?.referenceId || tx?.reference || "—"],
-      ["Idempotency key", tx?.idempotencyKey || "—"]
-    ];
-    $("modalBody").innerHTML = `<div class="detail-grid">${fields.map(([label,value]) =>
-      `<div class="detail"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>`;
-  } catch (error) {
-    $("modalBody").innerHTML = `<div class="alert error">${escapeHtml(error.message)}</div>`;
+  const tx = state.transactions.find(item => String(transactionId(item)) === String(id));
+  if (!tx) {
+    $("modalBody").innerHTML = `<div class="alert error">This transaction is no longer available on the current page. Refresh the history and try again.</div>`;
+    return;
   }
+  const fields = [
+    ["Transaction ID", transactionId(tx)],
+    ["Type", transactionType(tx)],
+    ["Amount", money(transactionAmount(tx))],
+    ["Sender", partyValue(tx,["sender","senderEmail","senderUsername","from"])],
+    ["Receiver", partyValue(tx,["receiver","receiverEmail","receiverUsername","recipient","to"])],
+    ["Status", transactionStatus(tx)],
+    ["Created", transactionDate(tx)],
+    ["Description", tx?.description || tx?.note || "—"],
+    ["Reference", tx?.reference || "—"]
+  ];
+  $("modalBody").innerHTML = `<div class="detail-grid">${fields.map(([label,value]) =>
+    `<div class="detail"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>`;
 }
 
 /* =========================================================
@@ -708,7 +718,7 @@ function setWsStatus(connected) {
 }
 
 function connectWebSocket() {
-  if (!state.accessToken || typeof StompJs === "undefined") {
+  if (!state.accessToken || typeof StompJs === "undefined" || typeof SockJS === "undefined") {
     setWsStatus(false);
     return;
   }
@@ -716,8 +726,7 @@ function connectWebSocket() {
 
   try {
     const client = new StompJs.Client({
-      brokerURL: WEBSOCKET_URL,
-      connectHeaders: { Authorization: `Bearer ${state.accessToken}` },
+      webSocketFactory: () => new SockJS(`${WEBSOCKET_URL}?token=${encodeURIComponent(state.accessToken)}`),
       reconnectDelay: 5000,
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
@@ -816,7 +825,6 @@ $("registerForm").addEventListener("submit", async e => {
   try {
     await register({
       fullName: $("registerName").value.trim(),
-      name: $("registerName").value.trim(),
       username: $("registerUsername").value.trim(),
       email: $("registerEmail").value.trim(),
       password: $("registerPassword").value
@@ -835,16 +843,14 @@ $("depositForm").addEventListener("submit", async e => {
   e.preventDefault();
   let amount;
   try { amount = validateAmount($("depositAmount").value); } catch (err) { toast(err.message,"error"); return; }
-  await runWalletOperation($("depositButton"), () => deposit(amount, $("depositDescription").value.trim()), "Deposit completed.");
-  e.target.reset();
+  if (await runWalletOperation($("depositButton"), () => deposit(amount, $("depositDescription").value.trim()), "Deposit completed.")) e.target.reset();
 });
 
 $("withdrawForm").addEventListener("submit", async e => {
   e.preventDefault();
   let amount;
   try { amount = validateAmount($("withdrawAmount").value); } catch (err) { toast(err.message,"error"); return; }
-  await runWalletOperation($("withdrawButton"), () => withdraw(amount, $("withdrawDescription").value.trim()), "Withdrawal completed.");
-  e.target.reset();
+  if (await runWalletOperation($("withdrawButton"), () => withdraw(amount, $("withdrawDescription").value.trim()), "Withdrawal completed.")) e.target.reset();
 });
 
 $("sendForm").addEventListener("submit", async e => {
@@ -853,13 +859,25 @@ $("sendForm").addEventListener("submit", async e => {
   if (!recipient) { toast("Enter a recipient identifier.","error"); return; }
   let amount;
   try { amount = validateAmount($("sendAmount").value); } catch (err) { toast(err.message,"error"); return; }
-  await runWalletOperation($("sendButton"), () => sendMoney(recipient, amount, $("sendDescription").value.trim()), "Transfer completed.");
-  e.target.reset();
+  if (await runWalletOperation($("sendButton"), () => sendMoney(recipient, amount, $("sendDescription").value.trim()), "Transfer completed.")) e.target.reset();
 });
 
 $("logoutButton").addEventListener("click", () => logout());
 $("refreshTransactions").addEventListener("click", async () => {
   try { await loadTransactions(); toast("Transactions refreshed.","info"); } catch (error) { handleApiError(error); }
+});
+$("previousTransactions").addEventListener("click", async () => {
+  const page = Number(state.transactionsMeta.page) || 0;
+  if (page > 0) {
+    try { await loadTransactions(page - 1); } catch (error) { handleApiError(error); }
+  }
+});
+$("nextTransactions").addEventListener("click", async () => {
+  const page = Number(state.transactionsMeta.page) || 0;
+  const totalPages = Number(state.transactionsMeta.totalPages) || 0;
+  if (page + 1 < totalPages) {
+    try { await loadTransactions(page + 1); } catch (error) { handleApiError(error); }
+  }
 });
 $("closeModal").addEventListener("click", () => $("modalBackdrop").classList.add("hidden"));
 $("modalBackdrop").addEventListener("click", e => { if (e.target === $("modalBackdrop")) $("modalBackdrop").classList.add("hidden"); });
